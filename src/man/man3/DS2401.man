@@ -14,18 +14,170 @@
 .TP
 .B DS1990A
 \- Serial Number iButton
+.TP
+.B TSH202 TSH202B TSH206 TSH230 TSL200 TST200 TSP200 TSC200 TSV200 TSM400
+\- Teracom 1-Wire sensors, version 3 and newer
 .PP
 .B 01
 [.]XXXXXXXXXXXX[XX][/[
+.B TSH202/temperature
+|
+.B TSH202/humidity
+|
+.B TSH230/temperature
+|
+.B TSH230/humidity
+|
+.B TSL200/illuminance
+|
+.B TST200/temperature
+|
+.B TSP200/pressure
+|
+.B TSC200/current
+|
+.B TSV200/volts
+|
+.B TSM400/CO2
+|
+.B TSM400/pressure
+|
+.I sensor
+.B /scratchpad
+|
+.I sensor
+.B /user_bytes
+|
+.I sensor
+.B /conversion_time
+|
+.I sensor
+.B /device_type
+|
+.I sensor
+.B /firmware_version
+|
+.I sensor
+.B /sub_family_code
+|
 .so man3/standard_mini.3so
 ]]
 .SH SYNOPSIS
 Unique serial number only.
+.PP
+Teracom sensors use the same family code. Each sensor adds one subdirectory, named after its model, with the properties of the sensor.
 .SH FAMILY CODE
 .PP
 .I 01
 .SH SPECIAL PROPERTIES
-None.
+None for the
+.B DS2401
+and
+.B DS1990A.
+.PP
+A Teracom sensor shows one subdirectory, chosen by its sub-family code:
+.I TSH202
+(also used by the TSH202B and TSH206),
+.I TSH230, TSL200, TST200, TSP200, TSC200, TSV200
+or
+.I TSM400.
+A sensor with a sub-family code that
+.B OWFS
+does not know shows the subdirectory
+.I Teracom,
+which has no measured values. Below,
+.I sensor
+stands for the name of the subdirectory.
+.SS TSH202/temperature TSH230/temperature TST200/temperature
+.I read-only, floating point
+.br
+Temperature, in the temperature scale chosen on the command line (Celsius by default).
+.SS TSH202/humidity TSH230/humidity
+.I read-only, floating point
+.br
+Relative humidity in percent.
+.SS TSL200/illuminance
+.I read-only, floating point
+.br
+Light intensity in lux.
+.SS TSP200/pressure TSM400/pressure
+.I read-only, floating point
+.br
+Pressure, in the pressure scale chosen on the command line (mbar, the same as hPa, by default).
+.SS TSC200/current
+.I read-only, floating point
+.br
+Current in amperes. The jumper on the sensor selects AC or DC measurement,
+.I TSC200/device_type
+shows which.
+.SS TSV200/volts
+.I read-only, floating point
+.br
+DC voltage in volts.
+.SS TSM400/CO2
+.I read-only, floating point
+.br
+Carbon dioxide concentration in ppm.
+.SS sensor/scratchpad
+.I read-only, binary
+.br
+The 9 bytes of the scratchpad after a conversion, as sent by the sensor: 4 bytes of measured values, 2 user bytes, 2 reserved bytes and the CRC. Meant for sensors with a sub-family code that
+.B OWFS
+does not know, and for what has no property of its own, like the service byte of the
+.I TSM400
+(the second reserved byte).
+.SS sensor/user_bytes
+.I read-write, binary
+.br
+Two bytes for any use, kept by the sensor in non-volatile memory. The EEPROM of the sensor is rated for 1,000,000 writes, so bytes that the sensor already holds are not written again. After a write the bytes are read back, and the write fails if the sensor did not take them. Revision 1.8 of the protocol specification allowed writing in the TSH202, TSH206, TST200 and TSL200 only; revision 1.13 names no sensors.
+.SS sensor/conversion_time
+.I read-write, unsigned integer
+.br
+Time in milliseconds that
+.B OWFS
+waits after starting a conversion before it reads the result. The protocol specification does not give this time. The default is
+.I 1000,
+values from
+.I 0
+to
+.I 10000
+are accepted. The value belongs to one sensor and is kept by
+.B OWFS,
+not by the sensor: it returns to the default when the program is restarted.
+.SS sensor/device_type
+.I read-only, ascii
+.br
+Name of the sensor, from the sub-family code:
+.I TSH202/TSH202B/TSH206, TSH230, TSL200, TST200, TSP200, TSC200 AC, TSC200 DC, TSV200-60i, TSM400-1-CP
+or
+.I unknown.
+.SS sensor/firmware_version
+.I read-only, ascii
+.br
+Firmware version of the sensor, for example
+.I 4.1
+.SS sensor/sub_family_code
+.I read-only, ascii
+.br
+Sub-family code of the sensor, two hexadecimal digits:
+.I FF
+(TSH202, TSH202B, TSH206),
+.I CE
+(TSH230),
+.I E7
+(TSL200),
+.I EA
+(TST200),
+.I FC
+(TSP200),
+.I FB
+(TSC200 AC),
+.I FA
+(TSC200 DC),
+.I F3
+(TSV200),
+.I C4
+(TSM400).
 .SH STANDARD PROPERTIES
 .so man3/standard.3so
 .SH ALARMS
@@ -38,6 +190,35 @@ The
 and
 .B DS1990A (3)
 are the most basic of 1-wire devices. Their sole property is it's unique address. It can be used for unique identification. Nonetheless, many keylocks, night watchman systems, and tracking systems use this device.
+.SS Teracom sensors
+Teracom 1-Wire sensors take their address from a
+.B DS2401
+and so appear with family code
+.I 01.
+.B OWFS
+asks a device of this family for its functional register. A Teracom sensor answers with its firmware version and sub-family code. The answer is kept, so each sensor is asked only once. A plain
+.B DS2401
+stays silent and shows none of these subdirectories.
+.PP
+Reading a measured value starts a conversion, waits for the
+.I conversion_time
+of the sensor (one second unless changed) and reads the scratchpad. The bus is busy during this time. The result is kept for the
+.I volatile
+cache time and serves all the values of the sensor, so
+.I TSH202/temperature
+and
+.I TSH202/humidity
+come from the same conversion. Use the
+.I uncached
+directory to force a new conversion.
+.PP
+Writing
+.I 1
+to
+.B /simultaneous/temperature
+starts a conversion on all the sensors of the bus at once. Values read after that use this conversion instead of starting their own.
+.PP
+A sensor that does not answer the functional register request is not recognized. The protocol specification covers sensors of version 3 and newer.
 .SH ADDRESSING
 .so man3/addressing.3so
 .SH DATASHEET
@@ -45,6 +226,8 @@ are the most basic of 1-wire devices. Their sole property is it's unique address
 http://pdfserv.maxim-ic.com/en/ds/DS2401.pdf
 .br
 http://pdfserv.maxim-ic.com/en/ds/DS1990A-F3-DS1990A-F5.pdf
+.br
+1-Wire Teracom sensors, Protocol specification, revision 1.13 (www.teracomsystems.com)
 .SH SEE ALSO
 .so man3/seealso.3so
 .SH AVAILABILITY
